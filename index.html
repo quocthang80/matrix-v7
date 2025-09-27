@@ -1,0 +1,521 @@
+<!DOCTYPE TÌM KIẾM html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ứng Dụng Tạo Ma Trận Đề Kiểm Tra</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/docx@8.5.0/build/index.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .modal-backdrop { background-color: rgba(0, 0, 0, 0.5); }
+        .modal { transition: opacity 0.3s ease; }
+        .matrix-cell { cursor: pointer; transition: background-color 0.2s ease-in-out; }
+        .matrix-cell:hover { background-color: #f0f9ff; }
+        .topic-item { transition: background-color 0.2s ease-in-out; }
+        .topic-item:hover { background-color: #f9fafb; }
+        #app-loader {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: fixed;
+            inset: 0;
+            background-color: rgba(255, 255, 255, 0.8);
+            z-index: 100;
+        }
+        .gemini-btn-loader {
+            width: 1rem;
+            height: 1rem;
+            border: 2px solid #fff;
+            border-bottom-color: transparent;
+            border-radius: 50%;
+            display: inline-block;
+            box-sizing: border-box;
+            animation: rotation 1s linear infinite;
+        }
+        @keyframes rotation {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* Styling cho modal tạo đề */
+        #generationResult h3, #generationResult h4 {
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin-top: 1.5rem;
+            margin-bottom: 0.75rem;
+            border-bottom: 1px solid #e5e7eb;
+            padding-bottom: 0.5rem;
+        }
+         #generationResult h4 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin-top: 1rem;
+            margin-bottom: 0.5rem;
+            border-bottom: none;
+        }
+        #generationResult .question-item {
+            margin-bottom: 1rem;
+            padding-left: 1.5rem;
+            position: relative;
+        }
+        #generationResult .question-item::before {
+            content: attr(data-counter);
+            position: absolute;
+            left: 0;
+            font-weight: 600;
+        }
+        #generationResult .options-list {
+            list-style-type: none;
+            padding-left: 0;
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.5rem;
+        }
+        /* THÊM MỚI: Định dạng cho câu Đúng-Sai có 4 ý */
+        #generationResult .true-false-options {
+            list-style-type: none;
+            padding-left: 0;
+            margin-top: 0.5rem;
+        }
+        #generationResult .true-false-options li {
+            margin-bottom: 0.25rem;
+            padding-left: 1.5rem;
+            position: relative;
+        }
+        #generationResult .true-false-options li::before {
+            content: attr(data-option-label);
+            position: absolute;
+            left: 0;
+            font-weight: 600;
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="app-loader">
+        <svg class="animate-spin h-10 w-10 text-blue-600" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+            <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+            <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+        </svg>
+    </div>
+
+    <div id="app-content" class="container mx-auto px-4 py-8 invisible">
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">Ứng Dụng Tạo Ma Trận Đề Kiểm Tra</h1>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            <div id="export-area" class="lg:col-span-2 space-y-8">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Ma Trận Đề</h2>
+                    <p class="text-sm text-gray-500 mb-4">Nhấp vào ô trong ma trận để xem chi tiết yêu cầu cần đạt.</p>
+                    <div class="overflow-x-auto">
+                        <table id="matrixTable" class="w-full border-collapse border border-gray-300 rounded-lg text-center"></table>
+                    </div>
+                </div>
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Bảng Tổng Kết</h2>
+                    <div id="summarySection" class="grid grid-cols-1 md:grid-cols-3 gap-4"></div>
+                </div>
+            </div>
+
+            <div class="space-y-8">
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Quản lý Chủ đề</h2>
+                    <div id="topicList" class="space-y-2 max-h-72 overflow-y-auto pr-2"></div>
+                    <button onclick="openTopicModal()" class="mt-4 w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors">
+                        Thêm Chủ đề mới
+                    </button>
+                </div>
+                <div class="bg-white rounded-xl shadow-lg p-6">
+                    <h2 class="text-2xl font-semibold text-gray-800 mb-4">Công cụ</h2>
+                    <div class="space-y-3">
+                        <button onclick="openGenerationModal()" class="w-full bg-indigo-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2">✨ Tạo Đề Thi Bằng AI</button>
+                        <button onclick="saveMatrix()" class="w-full bg-green-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-700 transition-colors">Lưu & Lấy liên kết chia sẻ</button>
+                        <button onclick="exportPDF()" class="w-full bg-purple-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-purple-700 transition-colors">Xuất Ma Trận PDF</button>
+                        <button onclick="importFromJSON()" class="w-full bg-gray-700 text-white font-bold py-2 px-4 rounded-lg hover:bg-gray-800 transition-colors">Nhập từ file JSON</button>
+                        <button onclick="exportJSON()" class="w-full bg-gray-700 text-white font-bold py-2 px-4 rounded-lg hover:bg-gray-800 transition-colors">Tải xuống file JSON</button>
+                        <button onclick="resetData()" class="w-full bg-red-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-red-700 transition-colors">Xóa dữ liệu & Bắt đầu lại</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <input type="file" id="json-importer" accept="application/json" style="display: none;">
+
+    <div id="specModal" class="fixed inset-0 z-50 flex items-center justify-center w-full h-full modal-backdrop hidden"><div class="bg-white rounded-xl shadow-2xl w-11/12 md:max-w-2xl max-h-[80vh] overflow-y-auto modal"><div class="sticky top-0 bg-white border-b p-4 flex justify-between items-center"><h3 id="modalTitle" class="text-xl font-bold text-gray-800"></h3><button onclick="closeModal('specModal')" class="text-gray-500 hover:text-gray-800 text-2xl font-bold">&times;</button></div><div id="modalContent" class="p-6"></div></div></div>
+    <div id="topicModal" class="fixed inset-0 z-50 flex items-center justify-center w-full h-full modal-backdrop hidden"><div class="bg-white rounded-xl shadow-2xl w-11/12 md:max-w-3xl max-h-[90vh] flex flex-col modal"><div class="border-b p-4 flex justify-between items-center"><h3 id="topicModalTitle" class="text-xl font-bold text-gray-800"></h3><button onclick="closeModal('topicModal')" class="text-gray-500 hover:text-gray-800 text-2xl font-bold">&times;</button></div><div class="p-6 overflow-y-auto"><div class="mb-4"><label for="topicChapterName" class="block text-sm font-medium text-gray-700">Tên chủ đề</label><input type="text" id="topicChapterName" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm py-2 px-3 focus:outline-none focus:ring-blue-500 focus:border-blue-500"><input type="hidden" id="originalChapterName"></div><div id="topicLevelsForm" class="grid grid-cols-1 md:grid-cols-2 gap-6"></div></div><div class="p-4 bg-gray-50 border-t mt-auto"><button onclick="saveTopic()" class="w-full bg-green-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-green-700 transition-colors">Lưu Chủ đề</button></div></div></div>
+    <div id="shareModal" class="fixed inset-0 z-50 flex items-center justify-center w-full h-full modal-backdrop hidden"><div class="bg-white rounded-xl shadow-2xl w-11/12 md:max-w-lg modal p-6 text-center"><h3 class="text-2xl font-bold text-gray-800 mb-4">Lưu thành công!</h3><p class="text-gray-600 mb-4">Sử dụng liên kết dưới đây để xem lại hoặc chia sẻ ma trận của bạn:</p><input type="text" id="shareLinkInput" class="w-full p-2 border border-gray-300 rounded-md bg-gray-100 text-center" readonly><div class="mt-4 flex gap-4"><button onclick="copyLink()" class="w-full bg-blue-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors">Sao chép</button><button onclick="closeModal('shareModal')" class="w-full bg-gray-200 text-gray-800 font-bold py-2 px-4 rounded-lg hover:bg-gray-300 transition-colors">Đóng</button></div></div></div>
+    
+    <div id="generationModal" class="fixed inset-0 z-50 flex items-center justify-center w-full h-full modal-backdrop hidden">
+        <div class="bg-white rounded-xl shadow-2xl w-11/12 md:max-w-4xl max-h-[90vh] flex flex-col modal">
+            <div class="border-b p-4 flex justify-between items-center">
+                <h3 class="text-xl font-bold text-gray-800">Đề Thi & Đáp Án Do AI Tạo</h3>
+                <button onclick="closeModal('generationModal')" class="text-gray-500 hover:text-gray-800 text-2xl font-bold">&times;</button>
+            </div>
+            <div id="generationResult" class="p-6 overflow-y-auto">
+                <div id="generationLoader" class="text-center py-10">
+                    <svg class="animate-spin h-8 w-8 text-blue-600 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    <p class="mt-3 text-gray-600">AI đang sáng tạo câu hỏi và đáp án... Vui lòng chờ trong giây lát.</p>
+                </div>
+            </div>
+            <div class="p-4 bg-gray-50 border-t mt-auto text-right">
+                 <button id="exportDocxBtn" onclick="exportExamToDocx()" class="bg-blue-600 text-white font-bold py-2 px-4 rounded-lg hover:bg-blue-700 transition-colors hidden">Xuất Đề & Đáp án (.docx)</button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module">
+        // --- TÍCH HỢP FIREBASE ---
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, collection, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : { apiKey: "AIzaSyArXnsPS5owNWEoVtDd9hNH3i42uWp7S98", authDomain: "matrixdethi.firebaseapp.com", projectId: "matrixdethi", storageBucket: "matrixdethi.appspot.com", messagingSenderId: "1073435121443", appId: "1:1073435121443:web:982e894ed1e3feed399e96" };
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'matrixdethi';
+        let app, db, auth;
+        try { if (!firebaseConfig.apiKey) { throw new Error("Chưa cấu hình Firebase!"); } app = initializeApp(firebaseConfig); db = getFirestore(app); auth = getAuth(app); } catch (e) { console.error("Lỗi khởi tạo Firebase:", e.message); document.addEventListener('DOMContentLoaded', () => { const saveButton = document.querySelector('button[onclick="saveMatrix()"]'); if(saveButton) { saveButton.disabled = true; saveButton.textContent = "Lưu (Cần cấu hình Firebase)"; saveButton.title = "Vui lòng cung cấp cấu hình Firebase trong mã nguồn để bật tính năng này."; saveButton.classList.add('opacity-50', 'cursor-not-allowed'); } }); }
+
+        // --- DỮ LIỆU & BIẾN TOÀN CỤC ---
+        const defaultSpecificationData = [ { chapter: "Chương II: Một số hợp chất thông dụng", level: "Nhận biết", requirements: ["Trình bày được một số ứng dụng của một số acid thông dụng (HCl, H2SO4, CH3COOH).", "Nêu được khái niệm base (tạo ra ion OH–)."], tn_count: 2, tl_count: 0, tn_points: 0.5, tl_points: 0, ds_count: 2, ds_points: 0.5, ds_pos: '1, 2', tn_pos: '3, 4', tl_pos: '' }, { chapter: "Chương II: Một số hợp chất thông dụng", level: "Thông hiểu", requirements: ["Tiến hành được thí nghiệm base là làm đổi màu chất chỉ thị, phản ứng với acid tạo muối, nêu và giải thích được hiện tượng xảy ra trong thí nghiệm (viết phương trình hoá học) và rút ra nhận xét về tính chất của base.", "Phân loại được các oxide theo khả năng phản ứng với acid/base (oxide acid, oxide base, oxide lưỡng tính, oxide trung tính).", "Trình bày được một số phương pháp điều chế muối."], tn_count: 1, tl_count: 0.5, tn_points: 0.25, tl_points: 0.75, ds_count: 0, ds_points: 0, ds_pos: '', tn_pos: '5', tl_pos: 'Câu 1a' }, { chapter: "Chương V: Điện", level: "Nhận biết", requirements: ["Kể tên được một số vật liệu dẫn điện và vật liệu không dẫn điện."], tn_count: 1, tl_count: 0, tn_points: 0.25, tl_points: 0, ds_count: 0, ds_points: 0, ds_pos: '', tn_pos: '6', tl_pos: '' }, ];
+        let specificationData = [...defaultSpecificationData];
+        const levels = ["Nhận biết", "Thông hiểu", "Vận dụng"];
+        let generatedExam = null; // Biến lưu trữ đề thi đã tạo
+
+        // --- CÁC HÀM LƯU TRỮ, KHỞI TẠO & GỘP DỮ LIỆU ---
+        function saveToLocalStorage() { try { localStorage.setItem('matrixData', JSON.stringify(specificationData)); } catch (e) { console.error("Lỗi khi lưu vào localStorage:", e); alert("Không thể lưu dữ liệu vào trình duyệt."); } }
+        function loadFromLocalStorage() { const savedData = localStorage.getItem('matrixData'); if (savedData) { try { const parsedData = JSON.parse(savedData); if (Array.isArray(parsedData)) { specificationData = parsedData; } } catch (e) { console.error("Lỗi khi đọc dữ liệu từ localStorage:", e); } } }
+        function migrateData() { specificationData.forEach(item => { if (item.level === "Vận dụng cao") { item.level = "Vận dụng"; } }); const groupedData = specificationData.reduce((acc, item) => { const key = `${item.chapter}|${item.level}`; if (!acc[key]) { acc[key] = []; } acc[key].push(item); return acc; }, {}); const mergedData = Object.values(groupedData).map(group => { if (group.length === 1) { return group[0]; } else { return group.reduce((acc, item) => { acc.tn_count = (acc.tn_count || 0) + (item.tn_count || 0); acc.ds_count = (acc.ds_count || 0) + (item.ds_count || 0); acc.tl_count = (acc.tl_count || 0) + (item.tl_count || 0); acc.tn_points = (acc.tn_points || 0) + (item.tn_points || 0); acc.ds_points = (acc.ds_points || 0) + (item.ds_points || 0); acc.tl_points = (acc.tl_points || 0) + (item.tl_points || 0); acc.tn_pos = [acc.tn_pos, item.tn_pos].filter(Boolean).join(', '); acc.ds_pos = [acc.ds_pos, item.ds_pos].filter(Boolean).join(', '); acc.tl_pos = [acc.tl_pos, item.tl_pos].filter(Boolean).join(', '); acc.requirements = [...(acc.requirements || []), ...(item.requirements || [])]; return acc; }, { chapter: group[0].chapter, level: group[0].level }); } }); specificationData = mergedData; }
+        async function initializeAppLogic() { const urlParams = new URLSearchParams(window.location.search); const matrixId = urlParams.get('id'); try { if (auth) { if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) { await signInWithCustomToken(auth, __initial_auth_token); } else { await signInAnonymously(auth); } } if (matrixId && db) { await loadMatrixFromFirestore(matrixId); } else { loadFromLocalStorage(); } migrateData(); } catch (error) { console.error("Lỗi logic ứng dụng:", error); loadFromLocalStorage(); migrateData(); } finally { renderAll(); document.getElementById('app-loader').style.display = 'none'; document.getElementById('app-content').classList.remove('invisible'); } }
+        
+        // --- CÁC HÀM RENDER GIAO DIỆN CHÍNH ---
+        window.renderAll = function() { const chapters = [...new Set(specificationData.map(item => item.chapter))].sort(); renderMatrix(chapters); renderSummary(); renderTopicManager(chapters); }
+        function renderMatrix(chapters) { const table = document.getElementById('matrixTable'); let headerHTML = `<thead class="bg-gray-100"><tr><th rowspan="2" class="p-3 border border-gray-300 align-middle">Chủ đề</th><th rowspan="2" class="p-3 border border-gray-300 align-middle">Vị trí câu</th>`; levels.forEach(level => { headerHTML += `<th colspan="3" class="p-3 border border-gray-300 font-semibold">${level}</th>`; }); headerHTML += `<th rowspan="2" class="p-3 border border-gray-300 align-middle">Tổng</th></tr><tr>`; levels.forEach(() => { headerHTML += `<th class="p-2 border border-gray-300 font-medium">TN</th><th class="p-2 border border-gray-300 font-medium">ĐS</th><th class="p-2 border border-gray-300 font-medium">TL</th>`; }); headerHTML += `</tr></thead>`; let bodyHTML = '<tbody>'; chapters.forEach(chapter => { let all_positions = []; levels.forEach(level => { const data = specificationData.find(d => d.chapter === chapter && d.level === level); if (data) { if(data.tn_pos) all_positions.push(data.tn_pos); if(data.ds_pos) all_positions.push(data.ds_pos); if(data.tl_pos) all_positions.push(data.tl_pos); } }); const positions_string = all_positions.filter(p => p && p.trim() !== '').join(', '); bodyHTML += `<tr><td class="p-3 border border-gray-300 text-left font-semibold">${chapter}</td>`; bodyHTML += `<td class="p-2 border border-gray-300 text-sm align-middle">${positions_string}</td>`; let rowTotalTN = 0, rowTotalDS = 0, rowTotalTL = 0; levels.forEach(level => { const data = specificationData.find(d => d.chapter === chapter && d.level === level); const tn = data ? data.tn_count : 0; const ds = data ? data.ds_count : 0; const tl = data ? data.tl_count : 0; rowTotalTN += tn; rowTotalDS += ds; rowTotalTL += tl; bodyHTML += `<td class="p-3 border border-gray-300 matrix-cell" onclick="showSpecification('${chapter}', '${level}')">${tn || ''}</td>`; bodyHTML += `<td class="p-3 border border-gray-300 matrix-cell" onclick="showSpecification('${chapter}', '${level}')">${ds || ''}</td>`; bodyHTML += `<td class="p-3 border border-gray-300 matrix-cell" onclick="showSpecification('${chapter}', '${level}')">${tl ? parseFloat(tl.toFixed(2)) : ''}</td>`; }); bodyHTML += `<td class="p-3 border border-gray-300 font-bold">${rowTotalTN} TN, ${rowTotalDS} ĐS, ${parseFloat(rowTotalTL.toFixed(2))} TL</td></tr>`; }); bodyHTML += '</tbody>'; let footerHTML = '<tfoot class="bg-gray-100 font-bold">'; footerHTML += '<tr><td colspan="2" class="p-3 border border-gray-300">Tổng</td>'; let grandTotalTN = 0, grandTotalDS = 0, grandTotalTL = 0; levels.forEach(level => { const colTotalTN = specificationData.filter(d => d.level === level).reduce((s, d) => s + (d.tn_count || 0), 0); const colTotalDS = specificationData.filter(d => d.level === level).reduce((s, d) => s + (d.ds_count || 0), 0); const colTotalTL = specificationData.filter(d => d.level === level).reduce((s, d) => s + (d.tl_count || 0), 0); grandTotalTN += colTotalTN; grandTotalDS += colTotalDS; grandTotalTL += colTotalTL; footerHTML += `<td class="p-3 border border-gray-300">${colTotalTN}</td>`; footerHTML += `<td class="p-3 border border-gray-300">${colTotalDS}</td>`; footerHTML += `<td class="p-3 border border-gray-300">${parseFloat(colTotalTL.toFixed(2))}</td>`; }); footerHTML += `<td class="p-3 border border-gray-300">${grandTotalTN} TN, ${grandTotalDS} ĐS, ${parseFloat(grandTotalTL.toFixed(2))} TL</td></tr></tfoot>`; table.innerHTML = headerHTML + bodyHTML + footerHTML; }
+        function renderSummary() { const summarySection = document.getElementById('summarySection'); let totalPoints = specificationData.reduce((s, d) => s + (d.tn_points || 0) + (d.tl_points || 0) + (d.ds_points || 0), 0); let summaryHTML = ''; levels.forEach(level => { const levelPoints = specificationData.filter(d => d.level === level).reduce((s, d) => s + (d.tn_points || 0) + (d.tl_points || 0) + (d.ds_points || 0), 0); const percentage = totalPoints > 0 ? (levelPoints / totalPoints * 100).toFixed(1) : 0; summaryHTML += `<div class="bg-gray-100 p-4 rounded-lg text-center"><p class="font-bold text-gray-700">${level}</p><p class="text-2xl font-bold text-blue-600">${parseFloat(levelPoints.toFixed(2))}đ</p><p class="text-sm text-gray-500">${percentage}%</p></div>`; }); summarySection.innerHTML = summaryHTML; }
+        function renderTopicManager(chapters) { const listEl = document.getElementById('topicList'); listEl.innerHTML = chapters.map(chapter => ` <div class="topic-item flex justify-between items-center p-2 border rounded-md"> <span class="font-medium text-gray-700 flex-1 truncate pr-2">${chapter}</span> <div class="flex-shrink-0"> <button onclick="openTopicModal('${chapter}')" class="text-blue-500 hover:text-blue-700 mr-2">Sửa</button> <button onclick="deleteTopic('${chapter}')" class="text-red-500 hover:text-red-700">Xóa</button> </div> </div> `).join(''); }
+        
+        // --- CÁC HÀM QUẢN LÝ MODAL & CHỦ ĐỀ ---
+        window.openTopicModal = function(chapterName = null) { const modal = document.getElementById('topicModal'); const title = document.getElementById('topicModalTitle'); const chapterNameInput = document.getElementById('topicChapterName'); const originalChapterNameInput = document.getElementById('originalChapterName'); const form = document.getElementById('topicLevelsForm'); form.innerHTML = ''; title.textContent = chapterName ? 'Chỉnh sửa Chủ đề' : 'Thêm Chủ đề mới'; chapterNameInput.value = chapterName || ''; originalChapterNameInput.value = chapterName || ''; levels.forEach(level => { const data = chapterName ? specificationData.find(d => d.chapter === chapterName && d.level === level) : null; const levelId = level.replace(/\s+/g, '-'); form.innerHTML += `<div class="border p-4 rounded-md"> <div class="flex justify-between items-center mb-2"> <h4 class="font-semibold">${level}</h4> <button type="button" id="gemini-btn-${levelId}" onclick="suggestRequirements('${levelId}', '${level}')" class="flex items-center gap-2 text-sm bg-indigo-600 text-white font-semibold py-1 px-3 rounded-lg hover:bg-indigo-700 transition-colors"> <span id="gemini-btn-text-${levelId}">✨ Gợi ý yêu cầu</span> </button> </div> <div class="grid grid-cols-3 gap-x-4 gap-y-2"> <div><label class="text-sm">Số câu TN</label><input id="tn_count_${levelId}" type="number" min="0" value="${data?.tn_count || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div> <div><label class="text-sm">Số câu ĐS</label><input id="ds_count_${levelId}" type="number" min="0" value="${data?.ds_count || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div> <div><label class="text-sm">Số câu TL</label><input id="tl_count_${levelId}" type="number" min="0" step="0.01" value="${data?.tl_count || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div> <div><label class="text-sm">Điểm TN</label><input id="tn_points_${levelId}" type="number" min="0" step="0.25" value="${data?.tn_points || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div> <div><label class="text-sm">Điểm ĐS</label><input id="ds_points_${levelId}" type="number" min="0" step="0.25" value="${data?.ds_points || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div> <div><label class="text-sm">Điểm TL</label><input id="tl_points_${levelId}" type="number" min="0" step="0.25" value="${data?.tl_points || 0}" class="w-full border-gray-300 rounded-md shadow-sm"></div> </div> <div class="mt-4 grid grid-cols-1 md:grid-cols-3 gap-x-4"> <div> <label class="text-sm">Vị trí câu TN</label> <input id="tn_pos_${levelId}" type="text" class="w-full border-gray-300 rounded-md shadow-sm" value="${data?.tn_pos || ''}" placeholder="VD: 1, 5, 8"> </div> <div> <label class="text-sm">Vị trí câu ĐS</label> <input id="ds_pos_${levelId}" type="text" class="w-full border-gray-300 rounded-md shadow-sm" value="${data?.ds_pos || ''}" placeholder="VD: 9, 10"> </div> <div> <label class="text-sm">Vị trí câu TL</label> <input id="tl_pos_${levelId}" type="text" class="w-full border-gray-300 rounded-md shadow-sm" value="${data?.tl_pos || ''}" placeholder="VD: Câu 1a"> </div> </div> <div class="mt-4"> <label class="text-sm">Yêu cầu cần đạt (mỗi dòng 1 yêu cầu)</label> <textarea id="reqs_${levelId}" class="w-full border-gray-300 rounded-md shadow-sm h-20">${data?.requirements?.join('\n') || ''}</textarea> </div> </div>`; }); modal.classList.remove('hidden'); }
+        window.saveTopic = function() { const newChapterName = document.getElementById('topicChapterName').value.trim(); const originalChapterName = document.getElementById('originalChapterName').value; if (!newChapterName) { alert("Tên chủ đề không được để trống."); return; } if (originalChapterName) { specificationData = specificationData.filter(d => d.chapter !== originalChapterName); } levels.forEach(level => { const levelId = level.replace(/\s+/g, '-'); const tn_count = parseFloat(document.getElementById(`tn_count_${levelId}`).value) || 0; const tn_points = parseFloat(document.getElementById(`tn_points_${levelId}`).value) || 0; const tl_count = parseFloat(document.getElementById(`tl_count_${levelId}`).value) || 0; const tl_points = parseFloat(document.getElementById(`tl_points_${levelId}`).value) || 0; const ds_count = parseFloat(document.getElementById(`ds_count_${levelId}`).value) || 0; const ds_points = parseFloat(document.getElementById(`ds_points_${levelId}`).value) || 0; const tn_pos = document.getElementById(`tn_pos_${levelId}`).value.trim(); const ds_pos = document.getElementById(`ds_pos_${levelId}`).value.trim(); const tl_pos = document.getElementById(`tl_pos_${levelId}`).value.trim(); const requirements = document.getElementById(`reqs_${levelId}`).value.split('\n').filter(r => r.trim() !== ''); if (tn_count > 0 || tn_points > 0 || tl_count > 0 || tl_points > 0 || ds_count > 0 || ds_points > 0 || requirements.length > 0) { specificationData.push({ chapter: newChapterName, level: level, requirements: requirements, tn_count: tn_count, tl_count: tl_count, tn_points: tn_points, tl_points: tl_points, ds_count: ds_count, ds_points: ds_points, tn_pos: tn_pos, ds_pos: ds_pos, tl_pos: tl_pos }); } }); closeModal('topicModal'); renderAll(); saveToLocalStorage(); }
+        window.deleteTopic = function(chapterName) { if (confirm(`Bạn có chắc chắn muốn xóa chủ đề "${chapterName}"?`)) { specificationData = specificationData.filter(d => d.chapter !== chapterName); renderAll(); saveToLocalStorage(); } }
+        window.showSpecification = function(chapter, level) { const data = specificationData.find(d => d.chapter === chapter && d.level === level); document.getElementById('modalTitle').innerText = `Yêu cầu: ${level} - ${chapter}`; const contentEl = document.getElementById('modalContent'); let contentHTML = ''; if (data) { contentHTML += ` <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6 text-center"> <div class="bg-blue-50 p-3 rounded-lg border border-blue-200"> <div class="font-semibold text-blue-800">Trắc nghiệm</div> <p>${data.tn_count || 0} câu - ${data.tn_points || 0}đ</p> ${data.tn_pos ? `<p class="text-xs text-gray-500 mt-1">Vị trí: ${data.tn_pos}</p>` : ''} </div> <div class="bg-green-50 p-3 rounded-lg border border-green-200"> <div class="font-semibold text-green-800">Đúng-Sai</div> <p>${data.ds_count || 0} câu - ${data.ds_points || 0}đ</p> ${data.ds_pos ? `<p class="text-xs text-gray-500 mt-1">Vị trí: ${data.ds_pos}</p>` : ''} </div> <div class="bg-purple-50 p-3 rounded-lg border border-purple-200"> <div class="font-semibold text-purple-800">Tự luận</div> <p>${parseFloat((data.tl_count || 0).toFixed(2))} câu - ${data.tl_points || 0}đ</p> ${data.tl_pos ? `<p class="text-xs text-gray-500 mt-1">Vị trí: ${data.tl_pos}</p>` : ''} </div> </div> `; } if (data && data.requirements && data.requirements.length > 0) { contentHTML += `<p class="mb-2 font-semibold">Các yêu cầu cần đạt:</p><ul class="list-disc list-inside space-y-2 text-gray-700">${data.requirements.map(r => `<li>${r}</li>`).join('')}</ul>`; } else { contentHTML += '<p class="text-gray-600">Không có yêu cầu chi tiết cho mục này.</p>'; } contentEl.innerHTML = contentHTML; document.getElementById('specModal').classList.remove('hidden'); }
+        window.closeModal = function(modalId) { document.getElementById(modalId).classList.add('hidden'); }
+        
+        // --- CÁC HÀM NHẬP/XUẤT & CÔNG CỤ ---
+        window.importFromJSON = function() { document.getElementById('json-importer').click(); }
+        window.exportJSON = function() { if (typeof saveAs === 'undefined') { alert("Thư viện FileSaver.js chưa sẵn sàng."); return; } try { const dataStr = JSON.stringify(specificationData, null, 2); const blob = new Blob([dataStr], {type: "application/json;charset=utf-8"}); saveAs(blob, "ma-tran-de-kiem-tra.json"); } catch (error) { console.error("Lỗi khi xuất file JSON:", error); alert("Đã xảy ra lỗi khi tạo file JSON."); } }
+        window.exportPDF = function() { const loader = document.getElementById('app-loader'); loader.style.display = 'flex'; const { jsPDF } = window.jspdf; const exportArea = document.getElementById('export-area'); html2canvas(exportArea, { scale: 2, useCORS: true }).then(canvas => { try { const imgData = canvas.toDataURL('image/png'); const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'a4' }); const imgProps= pdf.getImageProperties(imgData); const pdfWidth = pdf.internal.pageSize.getWidth(); const pdfHeight = pdf.internal.pageSize.getHeight(); const ratio = Math.min(pdfWidth / imgProps.width, pdfWidth / imgProps.height); const imgWidth = imgProps.width * ratio; const imgHeight = imgProps.height * ratio; const x = (pdfWidth - imgWidth) / 2; const y = (pdfHeight - imgHeight) / 2; pdf.addImage(imgData, 'PNG', x, y, imgWidth, imgHeight); pdf.save('ma-tran-de-kiem-tra.pdf'); } catch(error) { console.error("Lỗi khi tạo PDF:", error); alert("Đã có lỗi xảy ra trong quá trình xuất file PDF."); } finally { loader.style.display = 'none'; } }).catch(err => { console.error("Lỗi html2canvas:", err); alert("Không thể chụp ảnh ma trận để xuất PDF."); loader.style.display = 'none'; }); }
+        window.resetData = function() { if (confirm("Bạn có chắc chắn muốn xóa toàn bộ dữ liệu ma trận hiện tại và bắt đầu lại không?")) { specificationData = [...defaultSpecificationData]; saveToLocalStorage(); renderAll(); } }
+        document.getElementById('json-importer').addEventListener('change', function(event) { const file = event.target.files[0]; if (!file) { return; } const reader = new FileReader(); reader.onload = function(e) { try { const importedData = JSON.parse(e.target.result); if (!Array.isArray(importedData)) { throw new Error("Tệp JSON không hợp lệ."); } if (importedData.length > 0 && (!importedData[0].chapter || !importedData[0].level)) { throw new Error("Cấu trúc dữ liệu trong tệp JSON không đúng."); } specificationData = importedData; renderAll(); saveToLocalStorage(); alert("Đã nhập ma trận từ file thành công!"); } catch (error) { console.error("Lỗi khi nhập file JSON:", error); alert("Đã xảy ra lỗi khi đọc file: " + error.message); } finally { event.target.value = ''; } }; reader.onerror = function() { alert("Không thể đọc file."); }; reader.readAsText(file); });
+        
+        // --- TÍNH NĂNG GEMINI API ---
+        window.suggestRequirements = async function(levelId, levelName) { const chapterName = document.getElementById('topicChapterName').value.trim(); if (!chapterName) { alert("Vui lòng nhập tên chủ đề trước."); return; } const button = document.getElementById(`gemini-btn-${levelId}`); const buttonText = document.getElementById(`gemini-btn-text-${levelId}`); const originalButtonText = buttonText.innerHTML; button.disabled = true; buttonText.innerHTML = `<span class="gemini-btn-loader"></span>`; const prompt = `Tạo một danh sách các yêu cầu cần đạt (chuẩn kiến thức) cho chủ đề "${chapterName}" ở mức độ "${levelName}", dành cho học sinh lớp 8 môn Khoa học Tự nhiên tại Việt Nam. Các yêu cầu cần rõ ràng, có thể đo lường được và phù hợp với chương trình học. Chỉ trả về danh sách các yêu cầu, mỗi yêu cầu trên một dòng, không cần tiêu đề hay giải thích gì thêm.`; try { const payload = { contents: [{ role: "user", parts: [{ text: prompt }] }] }; const apiKey = ""; const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`; let response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); if (!response.ok) { throw new Error(`API call failed with status: ${response.status}`); } const result = await response.json(); if (result.candidates && result.candidates[0]?.content?.parts?.[0]) { const rawText = result.candidates[0].content.parts[0].text; const cleanedText = rawText.split('\n').map(line => line.replace(/^[\s*-–•\d\.]+\s*/, '')).join('\n'); document.getElementById(`reqs_${levelId}`).value = cleanedText; } else { throw new Error("Không nhận được nội dung hợp lệ từ API."); } } catch (error) { console.error("Lỗi khi gọi Gemini API:", error); alert("Đã xảy ra lỗi khi tạo gợi ý. Vui lòng thử lại sau."); } finally { button.disabled = false; buttonText.innerHTML = originalButtonText; } }
+        
+        // --- TÍNH NĂNG TẠO ĐỀ THI BẰNG AI (ĐÃ CẬP NHẬT) ---
+        window.openGenerationModal = async function() {
+            const totalQuestions = specificationData.reduce((sum, item) => sum + (item.tn_count || 0) + (item.ds_count || 0) + (item.tl_count || 0), 0);
+            if (totalQuestions === 0) {
+                alert("Ma trận của bạn chưa có câu hỏi nào. Vui lòng thêm câu hỏi vào ma trận trước khi tạo đề.");
+                return;
+            }
+            document.getElementById('generationModal').classList.remove('hidden');
+            document.getElementById('generationLoader').style.display = 'block';
+            document.getElementById('generationResult').innerHTML = document.getElementById('generationLoader').outerHTML; // Reset content
+            document.getElementById('exportDocxBtn').classList.add('hidden');
+            
+            try {
+                await generateFullExam();
+            } catch (error) {
+                console.error("Lỗi trong quá trình tạo đề:", error);
+                document.getElementById('generationResult').innerHTML = `<p class="text-red-500 text-center">Đã xảy ra lỗi khi tạo đề. Vui lòng thử lại. Lỗi: ${error.message}</p>`;
+            }
+        }
+
+        async function generateFullExam() {
+            const generationTasks = specificationData
+                .filter(item => (item.tn_count || 0) > 0 || (item.ds_count || 0) > 0 || (item.tl_count || 0) > 0)
+                .map(item => generateQuestionsForItem(item));
+            
+            const results = await Promise.all(generationTasks);
+            
+            const combinedResults = { multiple_choice: [], true_false: [], essay: [] };
+            results.forEach(result => {
+                if (result) {
+                    combinedResults.multiple_choice.push(...(result.multiple_choice || []));
+                    combinedResults.true_false.push(...(result.true_false_group || []));
+                    combinedResults.essay.push(...(result.essay || []));
+                }
+            });
+            
+            generatedExam = combinedResults;
+            displayGeneratedExam(generatedExam);
+        }
+        
+        async function generateQuestionsForItem(item) {
+            const ds_count_main_questions = item.ds_count || 0;
+            const tn_count = item.tn_count || 0;
+            const tl_count = item.tl_count || 0;
+            
+            if (tn_count === 0 && ds_count_main_questions === 0 && tl_count === 0) {
+                return { multiple_choice: [], true_false_group: [], essay: [] };
+            }
+
+            let prompt = `Dựa vào các yêu cầu cần đạt sau đây cho chủ đề "${item.chapter}" ở mức độ "${item.level}", hãy tạo ra các câu hỏi kiểm tra cho học sinh lớp 8 môn Khoa học tự nhiên tại Việt Nam.
+            Yêu cầu cần đạt:
+            - ${item.requirements.join('\n- ')}
+            \n`;
+            
+            let questionSchemaProperties = {};
+
+            if (tn_count > 0) {
+                prompt += `- ${tn_count} câu trắc nghiệm (nhiều lựa chọn).\n`;
+                 questionSchemaProperties.multiple_choice = {
+                    "type": "ARRAY", "items": { "type": "OBJECT", "properties": { "question": { "type": "STRING" }, "options": { "type": "ARRAY", "items": { "type": "STRING" } }, "answer": { "type": "STRING" } }, "required": ["question", "options", "answer"] }
+                };
+            }
+
+            if (ds_count_main_questions > 0) {
+                prompt += `- ${ds_count_main_questions} câu hỏi Đúng-Sai. Mỗi câu hỏi Đúng-Sai PHẢI BAO GỒM 4 NHẬN ĐỊNH NHỎ (statement), mỗi nhận định nhỏ phải có đáp án Đúng (true) hoặc Sai (false).\n`;
+                questionSchemaProperties.true_false_group = {
+                    "type": "ARRAY", "items": { "type": "OBJECT", "properties": { "main_question": { "type": "STRING", "description": "Câu hỏi dẫn dắt chung cho nhóm 4 nhận định Đúng-Sai." }, "statements": { "type": "ARRAY", "description": "Danh sách 4 nhận định Đúng-Sai kèm đáp án.", "minItems": 4, "maxItems": 4, "items": { "type": "OBJECT", "properties": { "statement": { "type": "STRING", "description": "Nội dung nhận định Đúng/Sai." }, "answer": { "type": "BOOLEAN", "description": "Đáp án: true nếu Đúng, false nếu Sai." } }, "required": ["statement", "answer"] } } }, "required": ["main_question", "statements"] }
+                };
+            }
+
+            if (tl_count > 0) {
+                // *** THAY ĐỔI: Yêu cầu AI tạo cả đáp án cho câu tự luận ***
+                prompt += `- ${tl_count} câu tự luận. Mỗi câu phải có gợi ý đáp án chi tiết.\n`;
+                questionSchemaProperties.essay = {
+                    "type": "ARRAY", "items": { "type": "OBJECT", "properties": { "question": { "type": "STRING" }, "answer": { "type": "STRING", "description": "Gợi ý đáp án chi tiết hoặc hướng dẫn chấm điểm cho câu hỏi." } }, "required": ["question", "answer"] }
+                };
+            }
+            
+            prompt += `\nYêu cầu định dạng:\n- Tuyệt đối không thêm bất kỳ diễn giải hay ghi chú nào ngoài định dạng JSON được yêu cầu.`;
+
+            const fullQuestionSchema = { type: "OBJECT", properties: questionSchemaProperties };
+            
+            for (let i = 0; i < 3; i++) {
+                try {
+                    const payload = {
+                        contents: [{ parts: [{ text: prompt }] }],
+                        generationConfig: { responseMimeType: "application/json", responseSchema: fullQuestionSchema },
+                    };
+                    const apiKey = "AIzaSyCCenlgsQS_AibsRyKdGztqyaJqJWhU7iw"; // Canvas sẽ tự động cung cấp API key
+                    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+                    
+                    const response = await fetch(apiUrl, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+
+                    if (!response.ok) { 
+                        if (i < 2) await new Promise(resolve => setTimeout(resolve, 1500 * (i + 1)));
+                        continue;
+                    }
+                    const result = await response.json();
+                    if (result.candidates?.[0]?.content?.parts?.[0]?.text) {
+                        return JSON.parse(result.candidates[0].content.parts[0].text);
+                    }
+                } catch(error) {
+                    console.error(`Lỗi khi tạo câu hỏi cho chủ đề "${item.chapter}" (lần ${i+1}):`, error);
+                    if (i < 2) await new Promise(resolve => setTimeout(resolve, 1500 * (i + 1)));
+                }
+            }
+            
+            console.error(`Không thể tạo câu hỏi cho chủ đề "${item.chapter}" sau 3 lần thử.`);
+            return { multiple_choice: [], true_false_group: [], essay: [] };
+        }
+
+        // *** THAY ĐỔI: Hiển thị cả câu hỏi và đáp án gợi ý ***
+        function displayGeneratedExam(examData) {
+            const resultDiv = document.getElementById('generationResult');
+            resultDiv.innerHTML = ''; // Xóa loader
+            let html = '';
+            let questionCounter = 1;
+
+            if (examData.multiple_choice && examData.multiple_choice.length > 0) {
+                html += '<h3>I. TRẮC NGHIỆM</h3>';
+                examData.multiple_choice.forEach(q => {
+                    html += `<div class="question-item" data-counter="Câu ${questionCounter++}:">`;
+                    html += `<p class="font-semibold mb-2">${q.question}</p>`;
+                    html += '<ul class="options-list">';
+                    q.options.forEach(opt => { html += `<li>${opt}</li>`; });
+                    html += '</ul></div>';
+                });
+            }
+
+            if (examData.true_false && examData.true_false.length > 0) {
+                html += '<h3>II. ĐÚNG - SAI</h3>';
+                examData.true_false.forEach(qGroup => {
+                    html += `<div class="question-item" data-counter="Câu ${questionCounter++}:">`;
+                    html += `<p class="font-semibold mb-2">${qGroup.main_question}</p>`;
+                    html += '<ul class="true-false-options">';
+                    const labels = ['(a)', '(b)', '(c)', '(d)'];
+                    qGroup.statements.forEach((q, index) => { 
+                        if (index < 4) { html += `<li data-option-label="${labels[index]}">${q.statement}</li>`; }
+                    });
+                    html += '</ul></div>';
+                });
+            }
+
+            if (examData.essay && examData.essay.length > 0) {
+                html += '<h3>III. TỰ LUẬN</h3>';
+                examData.essay.forEach(q => {
+                    html += `<div class="question-item" data-counter="Câu ${questionCounter++}:">`;
+                    html += `<p class="font-semibold">${q.question}</p></div>`;
+                });
+            }
+            
+            // *** BỔ SUNG: Hiển thị phần đáp án gợi ý ***
+            let answerHtml = '';
+            let answerCounter = 1;
+            const hasQuestions = (examData.multiple_choice && examData.multiple_choice.length > 0) || (examData.true_false && examData.true_false.length > 0) || (examData.essay && examData.essay.length > 0);
+
+            if (hasQuestions) {
+                answerHtml += '<h3 style="margin-top: 2.5rem; border-top: 2px solid #9ca3af; padding-top: 1.5rem;">ĐÁP ÁN & HƯỚNG DẪN CHẤM</h3>';
+                
+                if (examData.multiple_choice && examData.multiple_choice.length > 0) {
+                    answerHtml += `<h4>Phần I: Trắc nghiệm</h4><div class="text-sm">`;
+                    examData.multiple_choice.forEach(q => {
+                        answerHtml += `<b>${answerCounter++}.</b> ${q.answer.charAt(0)} &nbsp;&nbsp;&nbsp; `;
+                    });
+                    answerHtml += `</div>`;
+                }
+
+                if (examData.true_false && examData.true_false.length > 0) {
+                    answerHtml += `<h4>Phần II: Đúng - Sai</h4>`;
+                    const labels = ['a', 'b', 'c', 'd'];
+                    examData.true_false.forEach(qGroup => {
+                        let tfAnswersText = qGroup.statements.map((q, index) => `(${labels[index]}) ${q.answer ? 'Đ' : 'S'}`).join('; ');
+                        answerHtml += `<p class="text-sm"><b>Câu ${answerCounter++}:</b> ${tfAnswersText}</p>`;
+                    });
+                }
+
+                if (examData.essay && examData.essay.length > 0) {
+                    answerHtml += `<h4>Phần III: Tự luận</h4>`;
+                    examData.essay.forEach(q => {
+                        answerHtml += `<div class="question-item text-sm" data-counter="Câu ${answerCounter++}:">`;
+                        answerHtml += `<p class="font-semibold mb-1">${q.question}</p>`;
+                        answerHtml += `<div class="p-2 bg-blue-50 border-l-4 border-blue-500 text-blue-800 rounded-r-md"><p><b>Gợi ý đáp án:</b> ${q.answer}</p></div>`;
+                        answerHtml += `</div>`;
+                    });
+                }
+            }
+
+            if (html === '') {
+                resultDiv.innerHTML = `<div class="text-center py-10"><p class="text-red-600 font-semibold">AI không thể tạo câu hỏi từ ma trận hiện tại.</p><p class="text-gray-600 mt-2">Vui lòng kiểm tra lại các "Yêu cầu cần đạt" trong chủ đề của bạn có đủ rõ ràng và chi tiết không.</p></div>`;
+                document.getElementById('exportDocxBtn').classList.add('hidden');
+            } else {
+                resultDiv.innerHTML = html + answerHtml;
+                document.getElementById('exportDocxBtn').classList.remove('hidden');
+            }
+        }
+
+        function waitForDocxLibrary(timeout = 20000) {
+            return new Promise((resolve, reject) => {
+                if (window.docx) return resolve();
+                const startTime = Date.now();
+                const interval = setInterval(() => {
+                    if (window.docx) {
+                        clearInterval(interval);
+                        resolve();
+                    } else if (Date.now() - startTime > timeout) {
+                        clearInterval(interval);
+                        reject(new Error("Thư viện xuất file Word (docx) không thể tải. Vui lòng kiểm tra kết nối mạng và thử lại."));
+                    }
+                }, 100);
+            });
+        }
+        
+        // *** THAY ĐỔI: Cập nhật hàm xuất DOCX để bao gồm đáp án tự luận ***
+        window.exportExamToDocx = async function() {
+            const exportButton = document.getElementById('exportDocxBtn');
+            const originalText = exportButton.innerHTML;
+            exportButton.disabled = true;
+            exportButton.innerHTML = 'Đang chuẩn bị...';
+
+            try {
+                await waitForDocxLibrary();
+                if (!generatedExam) { alert("Chưa có dữ liệu đề thi để xuất."); return; }
+
+                const { Document, Packer, Paragraph, TextRun, AlignmentType, HeadingLevel } = window.docx;
+                
+                let docChildren = [new Paragraph({ text: "ĐỀ KIỂM TRA", heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER })];
+                let answerChildren = [new Paragraph({ text: "ĐÁP ÁN & HƯỚNG DẪN CHẤM", heading: HeadingLevel.TITLE, alignment: AlignmentType.CENTER })];
+                let questionCounter = 1;
+
+                if (generatedExam.multiple_choice.length > 0) {
+                    docChildren.push(new Paragraph({ text: "I. TRẮC NGHIỆM", heading: HeadingLevel.HEADING_1, spacing: { before: 200, after: 100 } }));
+                    generatedExam.multiple_choice.forEach(q => {
+                        docChildren.push(new Paragraph({ children: [new TextRun({ text: `Câu ${questionCounter++}: `, bold: true }), new TextRun(q.question)], spacing: { after: 100 } }));
+                        q.options.forEach(opt => docChildren.push(new Paragraph({ text: opt, indent: { left: 400 } })));
+                    });
+                }
+
+                if (generatedExam.true_false.length > 0) {
+                    docChildren.push(new Paragraph({ text: "II. ĐÚNG - SAI", heading: HeadingLevel.HEADING_1, spacing: { before: 200, after: 100 } }));
+                    const dsLabels = ['(a)', '(b)', '(c)', '(d)'];
+                    generatedExam.true_false.forEach(qGroup => {
+                        docChildren.push(new Paragraph({ children: [new TextRun({ text: `Câu ${questionCounter++}: `, bold: true }), new TextRun(qGroup.main_question)], spacing: { after: 100 } }));
+                        qGroup.statements.forEach((q, index) => {
+                             if (index < 4) docChildren.push(new Paragraph({ text: `${dsLabels[index]} ${q.statement}`, indent: { left: 400 } }));
+                        });
+                    });
+                }
+
+                if (generatedExam.essay.length > 0) {
+                    docChildren.push(new Paragraph({ text: "III. TỰ LUẬN", heading: HeadingLevel.HEADING_1, spacing: { before: 200, after: 100 } }));
+                    generatedExam.essay.forEach(q => {
+                        docChildren.push(new Paragraph({ children: [new TextRun({ text: `Câu ${questionCounter++}: `, bold: true }), new TextRun(q.question)], spacing: { after: 100 } }));
+                    });
+                }
+                
+                // Tạo phần đáp án
+                let answerCounter = 1;
+                if(generatedExam.multiple_choice.length > 0) {
+                    answerChildren.push(new Paragraph({ text: "Phần I: Trắc nghiệm", heading: HeadingLevel.HEADING_2, spacing: { before: 200, after: 100 } }));
+                    const mcAnswersText = generatedExam.multiple_choice.map(q => `${answerCounter++}. ${q.answer.charAt(0)}`).join('   ');
+                    answerChildren.push(new Paragraph(mcAnswersText));
+                }
+                if(generatedExam.true_false.length > 0) {
+                    answerChildren.push(new Paragraph({ text: "Phần II: Đúng - Sai", heading: HeadingLevel.HEADING_2, spacing: { before: 200, after: 100 } }));
+                    const dsLabels = ['(a)', '(b)', '(c)', '(d)'];
+                    generatedExam.true_false.forEach(qGroup => {
+                        let currentGroupAnswers = qGroup.statements.map((q, index) => `${dsLabels[index]} - ${q.answer ? 'Đúng' : 'Sai'}`).join('; ');
+                        answerChildren.push(new Paragraph(`${answerCounter++}. ${currentGroupAnswers}`));
+                    });
+                }
+                if(generatedExam.essay.length > 0) {
+                    answerChildren.push(new Paragraph({ text: "Phần III: Tự luận", heading: HeadingLevel.HEADING_2, spacing: { before: 200, after: 100 } }));
+                    generatedExam.essay.forEach(q => {
+                        answerChildren.push(new Paragraph({ children: [new TextRun({ text: `Câu ${answerCounter++}:`, bold: true })], spacing: { after: 80 } }));
+                        answerChildren.push(new Paragraph({ children: [new TextRun(q.answer)], indent: { left: 200 } }));
+                    });
+                }
+                
+                const doc = new Document({
+                    sections: [{ children: [...docChildren, new Paragraph({ text: '', pageBreakBefore: true }), ...answerChildren] }],
+                });
+
+                Packer.toBlob(doc).then(blob => { saveAs(blob, "de-thi-va-dap-an-AI.docx"); });
+            } catch (error) {
+                alert(error.message);
+                console.error("Lỗi khi xuất file DOCX:", error);
+            } finally {
+                exportButton.disabled = false;
+                exportButton.innerHTML = originalText;
+            }
+        }
+        
+        // --- CÁC HÀM FIREBASE ---
+        window.saveMatrix = async function() { if (!auth || !auth.currentUser) { alert("Chức năng lưu chưa sẵn sàng."); return; } document.getElementById('app-loader').style.display = 'flex'; try { const docRef = await addDoc(collection(db, `/artifacts/${appId}/public/data/matrices`), { createdAt: new Date(), matrixData: JSON.stringify(specificationData) }); const shareLink = `${window.location.protocol}//${window.location.host}${window.location.pathname}?id=${docRef.id}`; document.getElementById('shareLinkInput').value = shareLink; document.getElementById('shareModal').classList.remove('hidden'); } catch (error) { console.error("Lỗi khi lưu:", error); alert("Lưu thất bại."); } finally { document.getElementById('app-loader').style.display = 'none'; } }
+        async function loadMatrixFromFirestore(id) { document.getElementById('app-loader').style.display = 'flex'; try { const docRef = doc(db, `/artifacts/${appId}/public/data/matrices`, id); const docSnap = await getDoc(docRef); if (docSnap.exists()) { specificationData = JSON.parse(docSnap.data().matrixData); saveToLocalStorage(); } else { alert("Không tìm thấy ma trận với ID này."); } } catch (error) { console.error("Lỗi khi tải:", error); } finally { document.getElementById('app-loader').style.display = 'none'; } }
+        window.copyLink = function() { document.getElementById('shareLinkInput').select(); document.execCommand('copy'); alert("Đã sao chép liên kết!"); }
+
+        document.addEventListener('DOMContentLoaded', initializeAppLogic);
+    </script>
+</body>
+</html>
